@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>memwatch</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2230; --line:#30363d;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --good:#3fb950; --warn:#d29922; --bad:#f85149;
+    --c0:#58a6ff; --c1:#3fb950; --c2:#d29922; --c3:#f778ba; --c4:#a371f7; --c5:#ff7b72; --c6:#79c0ff; --c7:#e3b341;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); }
+  a { color:var(--accent); text-decoration:none; }
+  header {
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel);
+    position:sticky; top:0; z-index:5;
+  }
+  header h1 { font-size:18px; margin:0; letter-spacing:.5px; }
+  header h1 .dot { color:var(--good); }
+  .spacer { flex:1; }
+  .meta { color:var(--muted); font-size:13px; }
+  nav.tabs { display:flex; gap:4px; }
+  nav.tabs a {
+    padding:7px 14px; border-radius:7px; color:var(--muted); font-size:13px; font-weight:600;
+    border:1px solid transparent;
+  }
+  nav.tabs a.active { color:var(--text); background:var(--panel2); border-color:var(--line); }
+  main { padding:20px; max-width:1200px; margin:0 auto; }
+
+  input, select, button {
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:7px; padding:8px 10px; font-size:13px; outline:none;
+  }
+  input:focus, select:focus { border-color:var(--accent); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#04121f; border-color:var(--accent); font-weight:600; }
+  button.ghost { background:transparent; color:var(--muted); }
+  button.ghost:hover { color:var(--text); border-color:var(--accent); }
+  button.danger { background:transparent; border-color:var(--line); color:var(--muted); }
+  button.danger:hover { color:var(--c5); border-color:var(--c5); }
+  label.inline { color:var(--muted); font-size:13px; display:flex; align-items:center; gap:6px; }
+
+  /* system bar */
+  .sys {
+    background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding:14px 16px; margin-bottom:18px;
+    display:grid; grid-template-columns: 2fr 1fr 1fr; gap:18px; align-items:center;
+  }
+  .sys .host { font-weight:600; }
+  .sys .cpu { color:var(--muted); font-size:13px; margin-top:2px; }
+  .bar { height:12px; border-radius:6px; background:var(--panel2); overflow:hidden; margin-top:8px; display:flex; }
+  .bar > i { display:block; height:100%; }
+  .bar-legend { font-size:12px; color:var(--muted); margin-top:6px; }
+  .sys .stat { font-size:13px; color:var(--muted); }
+  .sys .stat b { color:var(--text); font-size:15px; display:block; }
+  @media (max-width:820px){ .sys { grid-template-columns:1fr; } }
+
+  .controls {
+    display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+    background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding:12px; margin-bottom:18px;
+  }
+  .chart-card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:18px; }
+  .chart-head { display:flex; align-items:center; gap:12px; margin-bottom:10px; flex-wrap:wrap; }
+  .chart-head h2 { font-size:14px; margin:0; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.6px; }
+  svg { width:100%; height:260px; display:block; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; margin-top:8px; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); }
+  .swatch { width:12px; height:12px; border-radius:3px; display:inline-block; }
+
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px,1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; border-left-width:4px; }
+  .card .top { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+  .card .name { font-weight:600; font-size:15px; word-break:break-all; cursor:pointer; }
+  .card .name:hover { color:var(--accent); }
+  .card .kind { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+  .big { font-size:28px; font-weight:700; margin:10px 0 2px; }
+  .big small { font-size:13px; color:var(--muted); font-weight:500; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin-top:10px; }
+  .kv { font-size:13px; }
+  .kv .k { color:var(--muted); }
+  .kv .v { font-weight:600; }
+  .pids { font-size:11px; color:var(--muted); margin-top:8px; word-break:break-all; }
+  .empty { color:var(--muted); padding:40px; text-align:center; border:1px dashed var(--line); border-radius:10px; }
+
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.5px; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr:hover td { background:var(--panel2); }
+  .cmd { color:var(--muted); font-size:12px; max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .detail-head { display:flex; align-items:center; gap:14px; margin-bottom:16px; flex-wrap:wrap; }
+  .detail-head h2 { margin:0; font-size:20px; word-break:break-all; }
+  .pill { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:999px; padding:3px 10px; text-transform:uppercase; letter-spacing:.5px; }
+  .summary { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:12px; margin-bottom:16px; }
+  .summary .box { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .summary .box .k { color:var(--muted); font-size:12px; }
+  .summary .box .v { font-size:18px; font-weight:700; margin-top:4px; }
+
+  .help { border-bottom:1px dotted var(--muted); cursor:help; }
+  .metric-note { color:var(--muted); font-size:12px; margin-top:2px; }
+  .gloss { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+  .gterm { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; border-left:4px solid var(--accent); }
+  .gterm h3 { margin:0 0 2px; font-size:15px; }
+  .gterm .src { font-size:11px; color:var(--muted); font-family:ui-monospace,monospace; }
+  .gterm p { margin:10px 0 0; font-size:13px; line-height:1.5; color:var(--text); }
+  .gterm .tip { margin-top:8px; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot">●</span> memwatch</h1>
+  <nav class="tabs" id="tabs">
+    <a href="#watched" data-tab="watched">Watched</a>
+    <a href="#explore" data-tab="explore">Explorer</a>
+    <a href="#glossary" data-tab="glossary">Glossary</a>
+  </nav>
+  <span class="meta" id="meta">connecting…</span>
+  <div class="spacer"></div>
+  <label class="inline">metric
+    <select id="metric">
+      <option value="rss">RSS (resident)</option>
+      <option value="anon">Anon / heap-ish</option>
+      <option value="hwm">Peak RSS (VmHWM)</option>
+      <option value="vsize">Virtual (VmSize)</option>
+      <option value="swap">Swap</option>
+    </select>
+  </label>
+  <label class="inline"><input type="checkbox" id="auto" checked /> auto</label>
+</header>
+
+<main>
+  <!-- host / device specs + usage -->
+  <div class="sys" id="sys"><span class="meta">loading system info…</span></div>
+  <!-- active view mounts here -->
+  <div id="view"></div>
+</main>
+
+<script>
+const ROOT = document.documentElement;
+const COLORS = ["--c0","--c1","--c2","--c3","--c4","--c5","--c6","--c7"]
+  .map(v => getComputedStyle(ROOT).getPropertyValue(v).trim());
+const METRIC_LABELS = { rss:"RSS", anon:"Anon (heap-ish)", hwm:"Peak RSS", vsize:"Virtual", swap:"Swap" };
+
+let metric = "rss";
+let STATE = { targets: [], interval_ms: 1000, history_len: 600 };
+
+/* Plain-language explanation of every metric. `short` = tooltip, `long` = Glossary. */
+const GLOSSARY = {
+  rss: { term:"RSS — Resident Set Size", src:"/proc/<pid>/status: VmRSS",
+    short:"Physical RAM the process is actually using right now.",
+    long:"The amount of real, physical RAM the process currently occupies. This is the number you usually mean by \"memory used\". It excludes memory that's been swapped out or only reserved. Note: shared libraries are counted in every process that maps them, so summing RSS across many processes can double-count shared pages.",
+    tip:"Best single number for comparing real memory footprints." },
+  anon: { term:"Anon — Anonymous memory (heap-ish)", src:"/proc/<pid>/status: RssAnon",
+    short:"Memory not backed by a file: heap, stack, malloc/new. The closest OS-level proxy for heap.",
+    long:"Resident memory that isn't backed by any file — this is where the heap (malloc/new, objects, buffers) and thread stacks live. It's the best heap proxy you can get from outside the process without instrumenting it. But it's a proxy: it also includes stacks and runtime internals, and it is NOT the same as the runtime's own reported heap (PHP memory_get_peak_usage, Node heapUsed).",
+    tip:"Use for rough heap comparison; for exact heap, add an in-app /metrics hook." },
+  file: { term:"File-backed — RssFile", src:"/proc/<pid>/status: RssFile",
+    short:"Resident memory backed by files: program code and shared libraries.",
+    long:"Resident memory that comes from files mapped into the process: the executable's code, shared libraries (.so), and memory-mapped files. These pages are often shared between processes and can be dropped and reloaded from disk, so they're \"cheaper\" than anonymous memory.",
+    tip:"Large here is usually fine — it's mostly shared code." },
+  hwm: { term:"Peak RSS — High-Water Mark", src:"/proc/<pid>/status: VmHWM",
+    short:"The highest RSS the process has reached since it started.",
+    long:"The maximum resident (physical) memory the process has ever used since launch, as tracked by the kernel. Memwatch also tracks its own observed peak across the sampling window. This is the number to use when sizing memory limits or containers — it tells you the worst case, not just the current moment.",
+    tip:"Size limits/containers against this, not current RSS." },
+  vsize: { term:"Virtual — VmSize", src:"/proc/<pid>/status: VmSize",
+    short:"Total address space reserved — usually far bigger than real RAM used.",
+    long:"The total size of the process's virtual address space: everything it has reserved or mapped, including memory that isn't actually in RAM (reserved-but-unused, memory-mapped files, swapped pages). Modern runtimes reserve huge virtual ranges they never fill, so this number is often many times the RSS. It is NOT real memory usage.",
+    tip:"Ignore for \"how much RAM\" — RSS/Anon are the real figures." },
+  swap: { term:"Swap — VmSwap", src:"/proc/<pid>/status: VmSwap",
+    short:"Process memory pushed out of RAM onto disk swap.",
+    long:"How much of the process's memory has been moved out of RAM onto the swap area on disk. A little is normal; a lot means the machine is under memory pressure and the process is being slowed by disk I/O. If you see swap climbing during a comparison, the results are no longer apples-to-apples.",
+    tip:"Rising swap = memory pressure; skews comparisons." },
+  sys_used: { term:"RAM used (system)", src:"MemTotal − MemAvailable",
+    short:"RAM in use and not readily available to new programs.",
+    long:"Total RAM minus MemAvailable. MemAvailable is the kernel's estimate of how much a new program could allocate without swapping, so \"used\" here reflects memory that's genuinely committed, not counting reclaimable caches.",
+    tip:"" },
+  sys_cache: { term:"Cache / buffers", src:"Buffers + Cached",
+    short:"Disk cache the kernel can reclaim instantly when apps need RAM.",
+    long:"Memory the kernel uses to cache files and disk blocks. It looks \"used\" but is reclaimable on demand, so it is not counted as used memory. A healthy system keeps most free RAM here.",
+    tip:"" },
+  load: { term:"Load average", src:"/proc/loadavg",
+    short:"Average number of processes wanting the CPU over 1 / 5 / 15 min.",
+    long:"The average number of processes that were running or waiting to run, over the last 1, 5, and 15 minutes. As a rough rule, a load near your core count means fully busy; well above it means CPU contention — which can affect a memory benchmark's timing.",
+    tip:"Compare against the core count shown next to it." },
+};
+const H = (key, label) => {
+  const g = GLOSSARY[key];
+  return g ? `<span class="help" title="${esc(g.term + " — " + g.short)}">${esc(label)}</span>` : esc(label);
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function fmtBytes(b){
+  b = Number(b) || 0;
+  if (b === 0) return "0 B";
+  const u=["B","KiB","MiB","GiB","TiB"]; let i=0,n=b;
+  while (n>=1024 && i<u.length-1){ n/=1024; i++; }
+  return n.toFixed(i===0?0:(n<10?2:1)) + " " + u[i];
+}
+function fmtDur(s){ s=Number(s)||0; const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+  return (d?d+"d ":"")+(h?h+"h ":"")+m+"m"; }
+const colorFor = i => COLORS[i % COLORS.length];
+
+/* ---------- routing ---------- */
+function route(){
+  const h = location.hash || "#watched";
+  if (h.startsWith("#target/")) return { view:"detail", id:+h.slice(8) };
+  if (h.startsWith("#explore")) return { view:"explore" };
+  if (h.startsWith("#glossary")) return { view:"glossary" };
+  return { view:"watched" };
+}
+function setTabs(active){
+  $("tabs").querySelectorAll("a").forEach(a =>
+    a.classList.toggle("active", a.dataset.tab === active));
+}
+
+/* ---------- system bar ---------- */
+async function refreshSystem(){
+  try {
+    const si = await (await fetch("/api/system")).json();
+    const usedPct = si.mem_total ? (si.mem_used/si.mem_total*100) : 0;
+    const cachePct = si.mem_total ? ((si.buffers+si.cached)/si.mem_total*100) : 0;
+    const col = usedPct>90 ? "var(--bad)" : usedPct>70 ? "var(--warn)" : "var(--good)";
+    $("sys").innerHTML = `
+      <div>
+        <div class="host">${esc(si.hostname||"host")} · ${si.cpu_cores} cores</div>
+        <div class="cpu">${esc(si.cpu_model||"CPU")}</div>
+        <div class="bar">
+          <i style="width:${usedPct.toFixed(1)}%;background:${col}"></i>
+          <i style="width:${cachePct.toFixed(1)}%;background:#30425c"></i>
+        </div>
+        <div class="bar-legend">
+          RAM ${H("sys_used",fmtBytes(si.mem_used)+" used")} · ${H("sys_cache",fmtBytes(si.buffers+si.cached)+" cache")} · ${fmtBytes(si.mem_available)} available / ${fmtBytes(si.mem_total)}
+          ${si.swap_total ? " · "+H("swap","swap "+fmtBytes(si.swap_used)+" / "+fmtBytes(si.swap_total)) : ""}
+        </div>
+      </div>
+      <div class="stat">${H("load","load (1/5/15)")}<b>${si.load1.toFixed(2)} ${si.load5.toFixed(2)} ${si.load15.toFixed(2)}</b>
+        ${si.procs_total} procs · up ${fmtDur(si.uptime_s)}</div>
+      <div class="stat">memwatch itself (pid ${si.self_pid})<b>${fmtBytes(si.self_rss)}</b>
+        anon ${fmtBytes(si.self_anon)}</div>`;
+  } catch(e){ $("sys").innerHTML = `<span class="meta" style="color:var(--bad)">system info unavailable</span>`; }
+}
+
+/* ---------- shared chart ---------- */
+function drawChart(svg, series){
+  const W=1000,H=260,padL=64,padR=12,padT=12,padB=24;
+  let max=0,tmin=Infinity,tmax=-Infinity;
+  for (const s of series) for (const p of s.pts){
+    if (p.v>max) max=p.v; if (p.ts<tmin) tmin=p.ts; if (p.ts>tmax) tmax=p.ts;
+  }
+  if (max<=0) max=1;
+  if (!isFinite(tmin)){ tmin=0; tmax=1; }
+  if (tmax===tmin) tmax=tmin+1;
+  const x = ts => padL+(W-padL-padR)*(ts-tmin)/(tmax-tmin);
+  const y = v => padT+(H-padT-padB)*(1-v/max);
+  const parts=[];
+  for (let g=0; g<=4; g++){
+    const val=max*g/4, yy=y(val);
+    parts.push(`<line x1="${padL}" y1="${yy}" x2="${W-padR}" y2="${yy}" stroke="#21262d"/>`);
+    parts.push(`<text x="${padL-8}" y="${yy+4}" text-anchor="end" fill="#8b949e" font-size="11">${fmtBytes(val)}</text>`);
+  }
+  for (const s of series){
+    if (!s.pts.length) continue;
+    const d = s.pts.map((p,i)=>(i?"L":"M")+x(p.ts).toFixed(1)+" "+y(p.v).toFixed(1)).join(" ");
+    parts.push(`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`);
+    const last=s.pts[s.pts.length-1];
+    parts.push(`<circle cx="${x(last.ts).toFixed(1)}" cy="${y(last.v).toFixed(1)}" r="3" fill="${s.color}"/>`);
+  }
+  svg.innerHTML = parts.join("");
+}
+
+/* ---------- watched view ---------- */
+async function renderWatched(){
+  setTabs("watched");
+  try { STATE = await (await fetch("/api/state")).json(); }
+  catch(e){ $("meta").textContent = "disconnected — is memwatch running?"; return; }
+  $("meta").textContent = `${STATE.targets.length} watched · every ${STATE.interval_ms} ms`;
+
+  $("view").innerHTML = `
+    <div class="controls">
+      <select id="mode"><option value="name">by name</option><option value="pid">by PID</option></select>
+      <input id="query" placeholder="e.g. node  (or a PID)" style="min-width:220px" />
+      <input id="label" placeholder="label (optional)" />
+      <button class="primary" id="add">+ Watch</button>
+      <span class="spacer"></span>
+      <a class="meta" href="#explore">↳ or pick from all running processes</a>
+    </div>
+    <div class="chart-card">
+      <div class="chart-head"><h2 id="chartTitle"></h2><span class="spacer"></span><span class="meta" id="chartRange"></span></div>
+      <div class="metric-note" id="chartNote"></div>
+      <svg id="chart" viewBox="0 0 1000 260" preserveAspectRatio="none"></svg>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="cards" id="cards"></div>
+    ${STATE.targets.length?"":'<div class="empty">No targets yet. Add one above, or open the <a href="#explore">Explorer</a> to pick from everything running. Name targets (e.g. <code>php-fpm</code>) automatically track all their PIDs.</div>'}
+  `;
+  $("add").onclick = addFromForm;
+  $("query").addEventListener("keydown", e => { if (e.key==="Enter") addFromForm(); });
+
+  // chart
+  $("chartTitle").textContent = METRIC_LABELS[metric] + " over time";
+  $("chartNote").innerHTML = (GLOSSARY[metric]?GLOSSARY[metric].short+' <a href="#glossary">more →</a>':"");
+  const series = STATE.targets.map((t,i)=>({ label:t.label, color:colorFor(i),
+    pts:t.history.map(s=>({ts:s.ts,v:s[metric]||0})) }));
+  drawChart($("chart"), series);
+  const span = series.some(s=>s.pts.length) ? "last ~"+Math.round((Math.max(...series.flatMap(s=>s.pts.map(p=>p.ts)),0)-Math.min(...series.flatMap(s=>s.pts.map(p=>p.ts)),Date.now()))/1000)+"s" : "waiting for samples…";
+  $("chartRange").textContent = span;
+  $("legend").innerHTML = series.map(s=>`<span><i class="swatch" style="background:${s.color}"></i>${esc(s.label)}</span>`).join("");
+
+  // cards
+  $("cards").innerHTML = STATE.targets.map((t,i)=>{
+    const s = t.history.length ? t.history[t.history.length-1] : {rss:0,anon:0,hwm:0,vsize:0,swap:0,file:0,proc_count:0,pids:[]};
+    const col = colorFor(i);
+    const multi = s.proc_count>1 ? ` <span style="color:var(--warn)">${s.proc_count} PIDs</span>` : ` ${s.proc_count} proc`;
+    return `<div class="card" style="border-left-color:${col}">
+      <div class="top">
+        <div>
+          <div class="name" data-open="${t.id}">${esc(t.label)}</div>
+          <div class="kind">${t.spec.kind} · ${esc(t.spec.value)} ·${multi}</div>
+        </div>
+        <button class="danger" data-remove="${t.id}">remove</button>
+      </div>
+      <div class="big">${fmtBytes(s.rss)} <small>${H("rss","RSS")}</small></div>
+      <div class="grid2">
+        <div class="kv"><div class="k">${H("hwm","Peak RSS")}</div><div class="v">${fmtBytes(Math.max(t.peak_rss,s.hwm))}</div></div>
+        <div class="kv"><div class="k">${H("anon","Anon (heap)")}</div><div class="v">${fmtBytes(s.anon)}</div></div>
+        <div class="kv"><div class="k">${H("vsize","Virtual")}</div><div class="v">${fmtBytes(s.vsize)}</div></div>
+        <div class="kv"><div class="k">${H("swap","Swap")}</div><div class="v">${fmtBytes(s.swap)}</div></div>
+      </div>
+      <div class="pids">${s.pids.length? "pids: "+s.pids.join(", ") : "no matching process"} — <a data-open="${t.id}" href="#target/${t.id}">details →</a></div>
+    </div>`;
+  }).join("");
+  $("cards").querySelectorAll("[data-remove]").forEach(b=> b.onclick=()=>removeTarget(+b.dataset.remove));
+  $("cards").querySelectorAll("[data-open]").forEach(b=> b.onclick=()=>{ location.hash="#target/"+b.dataset.open; });
+}
+
+async function addFromForm(){
+  const mode=$("mode").value, q=$("query").value.trim(), label=$("label").value.trim();
+  if (!q) return;
+  await addTarget(mode==="pid" ? {pid:parseInt(q,10),label} : {name:q,label});
+  renderWatched();
+}
+async function addTarget(body){
+  await fetch("/api/targets",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+}
+async function removeTarget(id){
+  await fetch("/api/targets/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
+  renderWatched();
+}
+
+/* ---------- explorer view (auto-discovery) ---------- */
+let exploreFilter = "";
+async function renderExplore(){
+  setTabs("explore");
+  let data;
+  try { data = await (await fetch("/api/processes?limit=200&q="+encodeURIComponent(exploreFilter))).json(); }
+  catch(e){ $("meta").textContent="disconnected"; return; }
+  $("meta").textContent = `${data.shown} of ${data.total} processes`;
+
+  if (!$("view").querySelector("#procTable")){
+    $("view").innerHTML = `
+      <div class="controls">
+        <input id="exQ" placeholder="filter by name or command…" value="${esc(exploreFilter)}" style="min-width:260px" />
+        <span class="meta">sorted by RSS · click Watch to track a PID (or watch by name from the Watched tab)</span>
+      </div>
+      <div class="chart-card" style="padding:0;overflow:auto">
+        <table id="procTable"><thead><tr>
+          <th>PID</th><th>Name</th><th>Command</th>
+          <th class="num">${H("rss","RSS")}</th><th class="num">${H("anon","Anon")}</th><th class="num">${H("hwm","Peak RSS")}</th><th></th>
+        </tr></thead><tbody id="procBody"></tbody></table>
+      </div>`;
+    const q=$("exQ");
+    q.oninput = () => { exploreFilter=q.value.trim(); renderExplore(); };
+    q.focus(); q.setSelectionRange(q.value.length,q.value.length);
+  }
+  $("procBody").innerHTML = data.procs.map(d=>`<tr>
+    <td class="num">${d.pid}</td>
+    <td>${esc(d.comm)}</td>
+    <td><div class="cmd" title="${esc(d.cmdline)}">${esc(d.cmdline)}</div></td>
+    <td class="num">${fmtBytes(d.vm_rss)}</td>
+    <td class="num">${fmtBytes(d.rss_anon)}</td>
+    <td class="num">${fmtBytes(d.vm_hwm)}</td>
+    <td class="num"><button class="ghost" data-watch="${d.pid}" data-label="${esc(d.comm)}">watch</button></td>
+  </tr>`).join("");
+  $("procBody").querySelectorAll("[data-watch]").forEach(b=> b.onclick=async()=>{
+    await addTarget({pid:+b.dataset.watch,label:b.dataset.label});
+    location.hash="#watched";
+  });
+}
+
+/* ---------- detail view (per-PID) ---------- */
+async function renderDetail(id){
+  setTabs("");
+  let d;
+  try {
+    const r = await fetch("/api/inspect?id="+id);
+    if (r.status===404){ $("view").innerHTML=`<div class="empty">Target not found. <a href="#watched">Back</a></div>`; return; }
+    d = await r.json();
+  } catch(e){ $("meta").textContent="disconnected"; return; }
+  $("meta").textContent = `${d.procs.length} process(es)`;
+
+  const curRss = d.procs.reduce((a,p)=>a+p.vm_rss,0);
+  const curAnon = d.procs.reduce((a,p)=>a+p.rss_anon,0);
+  const curSwap = d.procs.reduce((a,p)=>a+p.vm_swap,0);
+  const curVirt = d.procs.reduce((a,p)=>a+p.vm_size,0);
+
+  $("view").innerHTML = `
+    <div class="detail-head">
+      <a class="meta" href="#watched">← back</a>
+      <h2>${esc(d.label)}</h2>
+      <span class="pill">${d.spec.kind}: ${esc(d.spec.value)}</span>
+      <span class="spacer"></span>
+      <button class="danger" id="rm">remove target</button>
+    </div>
+    <div class="summary">
+      <div class="box"><div class="k">${H("rss","Current RSS (sum)")}</div><div class="v">${fmtBytes(curRss)}</div></div>
+      <div class="box"><div class="k">${H("hwm","Peak RSS observed")}</div><div class="v">${fmtBytes(d.peak_rss)}</div></div>
+      <div class="box"><div class="k">${H("anon","Anon / heap-ish")}</div><div class="v">${fmtBytes(curAnon)}</div></div>
+      <div class="box"><div class="k">${H("anon","Peak anon")}</div><div class="v">${fmtBytes(d.peak_anon)}</div></div>
+      <div class="box"><div class="k">${H("vsize","Virtual (sum)")}</div><div class="v">${fmtBytes(curVirt)}</div></div>
+      <div class="box"><div class="k">${H("swap","Swap (sum)")}</div><div class="v">${fmtBytes(curSwap)}</div></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-head"><h2>${METRIC_LABELS[metric]} over time (aggregate)</h2></div>
+      <div class="metric-note">${GLOSSARY[metric]?esc(GLOSSARY[metric].short):""} <a href="#glossary">more →</a></div>
+      <svg id="dchart" viewBox="0 0 1000 260" preserveAspectRatio="none"></svg>
+    </div>
+    <div class="chart-card" style="padding:0;overflow:auto">
+      <table><thead><tr>
+        <th>PID</th><th>Name</th><th>Command</th>
+        <th class="num">${H("rss","RSS")}</th><th class="num">${H("anon","Anon")}</th><th class="num">${H("hwm","Peak RSS")}</th><th class="num">${H("vsize","Virtual")}</th><th class="num">${H("swap","Swap")}</th>
+      </tr></thead><tbody>
+      ${d.procs.length ? d.procs.map(p=>`<tr>
+        <td class="num">${p.pid}</td><td>${esc(p.comm)}</td>
+        <td><div class="cmd" title="${esc(p.cmdline)}">${esc(p.cmdline)}</div></td>
+        <td class="num">${fmtBytes(p.vm_rss)}</td>
+        <td class="num">${fmtBytes(p.rss_anon)}</td>
+        <td class="num">${fmtBytes(p.vm_hwm)}</td>
+        <td class="num">${fmtBytes(p.vm_size)}</td>
+        <td class="num">${fmtBytes(p.vm_swap)}</td>
+      </tr>`).join("") : `<tr><td colspan="8" class="meta" style="padding:20px">no matching process right now</td></tr>`}
+      </tbody></table>
+    </div>`;
+  $("rm").onclick = async()=>{ await fetch("/api/targets/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})}); location.hash="#watched"; };
+  drawChart($("dchart"), [{ label:d.label, color:colorFor(0), pts:d.history.map(s=>({ts:s.ts,v:s[metric]||0})) }]);
+}
+
+/* ---------- loop / wiring ---------- */
+async function render(){
+  const r = route();
+  if (r.view==="watched") await renderWatched();
+  else if (r.view==="explore") await renderExplore();
+  else if (r.view==="detail") await renderDetail(r.id);
+  else if (r.view==="glossary") renderGlossary();
+}
+
+function renderGlossary(){
+  setTabs("glossary");
+  $("meta").textContent = "what each number means";
+  const order = ["rss","anon","hwm","file","vsize","swap","load","sys_used","sys_cache"];
+  $("view").innerHTML = `
+    <div class="chart-card" style="margin-bottom:18px">
+      <div class="chart-head"><h2>Reading the numbers</h2></div>
+      <p class="metric-note" style="font-size:13px;line-height:1.6">
+        memwatch reads Linux <code>/proc</code>, so these are <b>OS-level</b> figures — they need no changes to the apps you watch.
+        For a fair memory comparison between runtimes (e.g. Laravel/PHP vs Node.js), <b>RSS</b> is the headline number and
+        <b>Anon</b> is your best heap proxy. Hover any label elsewhere in the app for a one-line reminder.
+      </p>
+    </div>
+    <div class="gloss">
+      ${order.map(k=>{ const g=GLOSSARY[k]; return `
+        <div class="gterm">
+          <h3>${esc(g.term)}</h3>
+          <div class="src">${esc(g.src)}</div>
+          <p>${esc(g.long)}</p>
+          ${g.tip?`<div class="tip">💡 ${esc(g.tip)}</div>`:""}
+        </div>`; }).join("")}
+    </div>`;
+}
+function full(){ refreshSystem(); render(); }
+
+window.addEventListener("hashchange", ()=>{ $("view").innerHTML=""; render(); });
+$("metric").onchange = e => { metric=e.target.value; render(); };
+$("auto").onchange = () => { if ($("auto").checked) full(); };
+
+let timer=null;
+function loop(){ if ($("auto").checked) full(); timer=setTimeout(loop, STATE.interval_ms||1000); }
+full(); loop();
+</script>
+</body>
+</html>
